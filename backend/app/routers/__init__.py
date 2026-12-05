@@ -4,3 +4,6 @@ from __future__ import annotations
 from app.routers import resource, dashboard
 
 ROUTERS = [dashboard, resource]
+
+# 审批委托接口放在资源动态路由之前注册，避免 /api/{module} 抢先匹配。
+FIXED_ROUTERS = [resource.approval_api]

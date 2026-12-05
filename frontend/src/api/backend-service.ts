@@ -1,6 +1,13 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type {
+  ActionResult,
+  ApprovalView,
+  DelegateContext,
+  EntryRow,
+  OverviewResult,
+  PageResult,
+} from '@/data/types'
 
 export { moduleMeta }
 
@@ -38,11 +45,36 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  delegate?: DelegateContext,
 ): Promise<ActionResult> {
+  const body = {
+    action,
+    delegate: delegate
+      ? {
+          agent_name: delegate.agentName,
+          agent_id: delegate.agentId,
+          delegation_code: delegate.delegationCode,
+          tract: delegate.tract,
+          delivery_no: delegate.deliveryNo,
+        }
+      : null,
+  }
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(body),
   })
+  return await response.json()
+}
+
+export async function loadApprovalView(
+  key: string,
+  id: number,
+  tract?: string,
+): Promise<ApprovalView> {
+  const query = new URLSearchParams({ entry_id: String(id) })
+  if (tract) query.set('tract', tract)
+  const response = await request(`/api/${key}/approval?${query}`)
+  if (!response.ok) throw new Error('代理审批视图读取失败')
   return await response.json()
 }
 

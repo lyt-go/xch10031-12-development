@@ -1,4 +1,8 @@
-"""统一资源接口：查询、导出、登记和动作按模块 key 分派到领域服务。"""
+"""统一资源接口：查询、导出、登记和动作按模块 key 分派到领域服务。
+
+动作请求可附带审批委托上下文（代理人、代理人工号、委托编号、小班、送件号），
+供需要核对代理权限的模块（恢复方案审批、过火评估复评）使用。
+"""
 from __future__ import annotations
 
 import csv
@@ -9,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
-from app.services import service_for
+from app.services import approval, service_for
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
 
@@ -19,6 +23,38 @@ def require_service(module: str):
     if service is None:
         raise HTTPException(status_code=404, detail=f"未知业务模块：{module}")
     return service
+
+
+def approval_router() -> APIRouter:
+    """审批委托相关的只读接口，供复评和恢复两个页面共用一份权限视图。"""
+    api = APIRouter(prefix="/api/approval", tags=["审批委托"])
+
+    @api.get("/operators")
+    def operators(tract: str, stage: str) -> dict[str, Any]:
+        return {"tract": tract, "stage": stage,
+                "items": approval.current_operators(tract, stage)}
+
+    @api.get("/delegations")
+    def list_delegations(stage: str | None = None, tract: str | None = None,
+                         status: str | None = None) -> dict[str, Any]:
+        rows = approval.delegations(stage=stage, tract=tract, status=status)
+        return {"items": [approval.delegation_view(row) for row in rows]}
+
+    return api
+
+
+@router.get("/{module}/approval")
+def approval_overview(module: str, entry_id: int, tract: str | None = Query(default=None)):
+    service = require_service(module)
+    if module == "rehab_plan":
+        view = service.approval_view(entry_id, tract)
+    elif module == "burn_area":
+        view = service.review_view(entry_id, tract)
+    else:
+        raise HTTPException(status_code=404, detail=f"{module} 不涉及代理审批核对")
+    if view is None:
+        raise HTTPException(status_code=404, detail=f"{service.ENTITY} {entry_id} 不存在或已归档")
+    return view
 
 
 @router.get("/{module}", response_model=PageResult[dict])
@@ -57,7 +93,7 @@ def export_entries(
     items, _ = service.list_entries(
         filters=filters, keyword=keyword, status=status, page=1, size=1_000_000)
     output = io.StringIO()
-    output.write("\ufeff")
+    output.write("﻿")
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["id", *service.LIST_FIELDS, "status"])
     for item in items:
@@ -94,5 +130,9 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    entry, message = service.run_action(
+        entry_id, payload.action.strip(), payload.context())
     return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+approval_api = approval_router()

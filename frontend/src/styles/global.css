@@ -251,3 +251,25 @@ h2 {
     max-height: 90dvh;
   }
 }
+.delegation-panel {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-left: 4px solid #ab6e29;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 15px 0;
+}
+.delegation-head h3 { margin: 0 0 4px; font-size: 15px; }
+.delegation-row,
+.delegation-delegate { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 10px; }
+.delegation-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.delegation-field input,
+.delegation-field select { border: 1px solid #9eafa4; border-radius: 6px; padding: 7px 9px; font: inherit; min-width: 130px; }
+.delegation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 12px; }
+.delegation-card { background: #f7faf5; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.delegation-card h4 { margin: 0 0 8px; font-size: 13px; color: #344e40; }
+.delegation-card ul { margin: 0; padding-left: 16px; font-size: 12px; }
+.delegation-card li { margin-bottom: 6px; }
+.delegation-card .tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 9px; background: #e6ede7; color: #344e40; font-size: 11px; }
+.delegation-progress { margin-top: 8px; padding-left: 16px; color: #ab6e29; }
+.ok-text { color: #15803d; }

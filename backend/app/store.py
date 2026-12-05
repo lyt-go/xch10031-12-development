@@ -7,7 +7,11 @@ import os
 from pathlib import Path
 import sqlite3
 
-from app.seed import SEED_ROWS
+from app.seed import APPROVAL_LEDGER_SEED, SEED_ROWS
+
+# 审批台账存独立表：不计入 18 个业务模块的总览，但和业务模块同库同事务。
+LEDGER_NAMES = set(APPROVAL_LEDGER_SEED)
+_TABLE_FOR = {name: "ledger" for name in LEDGER_NAMES}
 
 
 class Store:
@@ -19,6 +23,9 @@ class Store:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS modules (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS ledger (name TEXT PRIMARY KEY, records TEXT NOT NULL)"
+            )
             db.executemany(
                 "INSERT OR IGNORE INTO modules VALUES (?,?)",
                 [
@@ -26,29 +33,47 @@ class Store:
                     for name, rows in SEED_ROWS.items()
                 ],
             )
+            db.executemany(
+                "INSERT OR IGNORE INTO ledger VALUES (?,?)",
+                [
+                    (name, json.dumps(rows, ensure_ascii=False))
+                    for name, rows in APPROVAL_LEDGER_SEED.items()
+                ],
+            )
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
 
+    @staticmethod
+    def _table(module):
+        return _TABLE_FOR.get(module, "modules")
+
     @contextmanager
-    def edit(self, module):
+    def edit(self, *modules):
+        """一个写事务可以同时锁定多个业务模块和审批台账，校验与写入彼此一致。
+
+        被锁定的记录列表直接由调用方持有并原地修改；改动在事务提交时落库。
+        """
+        names = list(modules)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            records = self.read(db, module)
-            token = self.active.set((db, module, records))
+            records = {name: self.read(db, name) for name in names}
+            token = self.active.set((db, records))
+            buffers = {name: records[name] for name in names}
             try:
-                yield
-                db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
-                )
+                yield buffers
+                for name, recs in records.items():
+                    db.execute(
+                        f"UPDATE {self._table(name)} SET records=? WHERE name=?",
+                        (json.dumps(recs, ensure_ascii=False), name),
+                    )
             finally:
                 self.active.reset(token)
 
     @staticmethod
     def read(db, module):
         row = db.execute(
-            "SELECT records FROM modules WHERE name=?", (module,)
+            f"SELECT records FROM {Store._table(module)} WHERE name=?", (module,)
         ).fetchone()
         return json.loads(row[0]) if row else []
 
@@ -58,8 +83,10 @@ class Store:
     def rows(self, module):
         active = self.active.get()
         if active:
-            db, current, records = active
-            return records if module == current else self.read(db, module)
+            db, records = active
+            if module in records:
+                return records[module]
+            return self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)
 
